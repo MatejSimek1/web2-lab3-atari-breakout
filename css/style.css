@@ -1,0 +1,15 @@
+/* 
+    Page styles.
+*/
+
+/* Changed background color so canvas border is visible. */
+body {
+    background-color: rgb(40, 18, 2);
+}
+
+/* The canvas is a block element with a fixed size (from the HTML attributes) */
+#gameCanvas {
+    display: block;
+    background-color: black;
+    border: 5px solid white;
+}

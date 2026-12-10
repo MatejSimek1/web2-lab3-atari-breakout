@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+    <meta charset="UTF-8">
+    <!-- Viewport setting for mobile browsers (the canvas still keeps its fixed size) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Atari Breakout</title>
+    <!-- Link to the external CSS file with the page styles -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!--
+        Canvas element where the whole game is drawn.
+        The width and height attributes set a FIXED canvas size in pixels.
+        This way canvas size does not change when the browser window is resized.
+    -->
+    <canvas id="gameCanvas" width="800" height="500">
+        Your browser does not support the HTML5 canvas tag.
+    </canvas>
+
+    <!--
+        Game script loads at the end of body.
+        This way canvas already exists in the DOM when the script runs.
+    -->
+    <script src="js/game.js"></script>
+</body>
+</html>
