@@ -59,11 +59,17 @@ const PADDLE_OFFSET_BOTTOM = 15;
 /** Side length of the square ball in pixels -> meaning: surface of a ball is BALL_SIZE * BALL_SIZE */
 const BALL_SIZE = 10;
 
-/** Starting ball speed per axis (pixels per frame). The ball starts at 45° top-left or top-right. */
+/** Starting ball speed per axis (pixels per frame on x and y) -> equal components -> 45° top-left or top-right. */
 const BALL_START_SPEED = 3;
 
 /** Factor the ball speed is multiplied by when the ball hits a brick corner */
 const BALL_SPEED_MULTIPLIER = 1.1;
+
+/**
+ * Maximum ball speed per axis (pixels per frame on each axis).
+ * Corner hits keep speeding the ball up, so a cap keeps the game playable.
+ */
+const BALL_MAX_SPEED = 6;
 
 /** Font family for all text */
 const FONT_FAMILY = "Verdana";
@@ -71,6 +77,8 @@ const FONT_FAMILY = "Verdana";
 /** localStorage key under which the best score is saved */
 const HIGH_SCORE_KEY = "highScore";
 
+/** Interval at which main game function is called. Used in setInterval. */
+const FRAME_INTERVAL_MS = 20;
 
 /**
  * ----------------------------------------------------------------------
@@ -373,16 +381,129 @@ function moveBall() {
 }
 
 /**
- * Updates the whole game state for one animation step.
- * (Collision detection is added later.)
+ * Checks whether the ball (square) overlaps a rectangle (paddle or brick).
+ * Two rectangles overlap if they overlap on BOTH the x and y axis.
+ * @param {{x:number, y:number, width:number, height:number}} rect paddle or brick
+ * @returns {boolean} true if the ball and the rectangle overlap
  */
-function update() {
-    movePaddle();   // move the paddle according to the keyboard
-    moveBall();     // move the ball along its direction
+function isBallOverlapping(rect) {
+    return ball.x < rect.x + rect.width &&  // ensures that left margin of the ball is left in aspect to rect. right margin
+           ball.x + ball.size > rect.x &&   // ensures that right margin of the ball is right in aspect to rect. left margin
+           ball.y < rect.y + rect.height && // ensures that upper margin of the ball is up in aspect to rect. lower margin
+           ball.y + ball.size > rect.y;     // ensures that lower margin of the ball is lower than rect. upper margin
 }
 
 /**
- * Main game loop, called by the browser before every screen repaint.
+ * Speeds the ball up by BALL_SPEED_MULTIPLIER (called on a brick corner hit).
+ * Each axis speed is capped at BALL_MAX_SPEED.     
+ * Math.sign ensures the ball keeps current direction.
+ */
+function speedUpBall() {
+    ball.speed_x = Math.sign(ball.speed_x) * Math.min(Math.abs(ball.speed_x) * BALL_SPEED_MULTIPLIER, BALL_MAX_SPEED);
+    ball.speed_y = Math.sign(ball.speed_y) * Math.min(Math.abs(ball.speed_y) * BALL_SPEED_MULTIPLIER, BALL_MAX_SPEED);
+}
+
+/**
+ * Collisions with the canvas edges:
+ *  - left / right edge -> horizontal direction flips
+ *  - top edge          -> vertical direction flips
+ *  - bottom edge       -> the ball is lost -> GAME_OVER
+ */
+function handleWallCollisions() {
+    if (ball.x <= 0) {                                  // left edge
+        ball.x = 0;
+        ball.speed_x = -1 * ball.speed_x;               // flips x direction -> move right
+    } else if (ball.x + ball.size >= CANVAS_WIDTH) {    // right edge
+        ball.x = CANVAS_WIDTH - ball.size;
+        ball.speed_x = -1 * ball.speed_x;               // flips x direction -> move left
+    }
+
+    if (ball.y <= 0) {                                  // top edge
+        ball.y = 0;
+        ball.speed_y = -1 * ball.speed_y;               // flips y direction -> move down
+    }
+
+    if (ball.y > CANVAS_HEIGHT) {                       // ball passed through the bottom edge
+        gameState = GameState.GAME_OVER;
+    }
+}
+
+/**
+ * Collision with the paddle: if the ball is going down and touches the paddle,
+ * it is placed right on top of the paddle and bounces back up.
+ */
+function handlePaddleCollision() {
+    if (ball.speed_y > 0 && isBallOverlapping(paddle)) {
+        ball.y = paddle.y - ball.size;                  // put the ball on top of the paddle
+        ball.speed_y = -1 * ball.speed_y;               // flips y direction -> move up
+    }
+}
+
+/**
+ * Collisions with bricks. For the first alive brick the ball overlaps:
+ *  1. the brick is destroyed and the player gets 1 point
+ *  2. the bounce direction depends on WHERE the ball hit:
+ *     - wasOverlappingX / wasOverlappingY -> says whether the ball was overlapping x or y coordinate with the hit brick
+ *       in previous frame
+ *     - if neither of above two values is true, it means that the ball crossed both vertical and horizontal brick edge
+ *       in the same step -> which indicates corner hit
+ *     - if wasOverlappingX is true -> hit came from top/bottom and we flip y speed component (vertical)
+ *     - likewise if wasOverlappingX is false -> hit came from a side and we change x speed component (horizontal)
+ *  3. if all bricks are destroyed -> GAME_WON
+ * Only one brick is handled per frame.
+ */
+function handleBrickCollisions() {
+    for (const brick of bricks) {
+        if (!brick.alive || !isBallOverlapping(brick)) {
+            continue;   // skip destroyed bricks and bricks the ball doesn't overlap with
+        }
+        // handle ball and brick collision
+        
+        brick.alive = false;    // the brick disappears
+        score++;                // 1 destroyed brick = 1 point
+
+        // Ball position in the previous frame (moveBall() already moved it in this frame).
+        const prevX = ball.x - ball.speed_x;
+        const prevY = ball.y - ball.speed_y;
+
+        // Was the ball already overlapping the brick on each axis in the previous frame?
+        const wasOverlappingX = prevX < brick.x + brick.width && prevX + ball.size > brick.x;
+        const wasOverlappingY = prevY < brick.y + brick.height && prevY + ball.size > brick.y;
+
+        if (!wasOverlappingX && !wasOverlappingY) {
+            // Crossed a vertical AND a horizontal brick edge in the same step -> CORNER hit.
+            ball.speed_x = -ball.speed_x;
+            ball.speed_y = -ball.speed_y;
+            speedUpBall();                  // the ball speed changes ONLY on a corner hit
+        } else if (!wasOverlappingX) {
+            // hit from the side -> change x component
+            ball.speed_x = -ball.speed_x;
+        } else {
+            // hit from top/bottom -> change y component
+            ball.speed_y = -ball.speed_y;
+        }
+
+        if (score === BRICK_COUNT) {
+            gameState = GameState.GAME_WON;  // all bricks destroyed
+        }
+        break;  // only one brick per frame
+    }
+}
+
+/**
+ * Updates the whole game state for one animation step:
+ * moves the objects first, then detects and handles all collisions.
+ */
+function update() {
+    movePaddle();               // move the paddle according to the keyboard
+    moveBall();                 // move the ball along its direction
+    handleWallCollisions();     // bounce off left/right/top edge, detect ball loss at the bottom
+    handlePaddleCollision();    // bounce off the paddle
+    handleBrickCollisions();    // destroy a hit brick, add a point, bounce (and speed up on corner)
+}
+
+/**
+ * Main game loop, called every FRAME_INTERVAL_MS ms by setInterval.
  * While the game is running it updates and redraws the frame.
  * In other states the last drawn screen stays as it is (start / end screen).
  */
@@ -446,5 +567,5 @@ document.addEventListener("keyup", handleKeyUp);
 clearCanvas();
 drawStartScreen();
 
-// Starting the animation loop (it only draws frames once the status is PLAYING)
-setInterval(gameLoop, 20);
+// Starting the animation loop (it only draws frames once the state is PLAYING)
+setInterval(gameLoop, FRAME_INTERVAL_MS);
