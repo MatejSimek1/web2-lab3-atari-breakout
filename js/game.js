@@ -59,8 +59,8 @@ const PADDLE_OFFSET_BOTTOM = 15;
 /** Side length of the square ball in pixels -> meaning: surface of a ball is BALL_SIZE * BALL_SIZE */
 const BALL_SIZE = 10;
 
-/** Starting ball speed (pixels per frame along the direction of movement) -> at start: diagonally (45° top-left or top-right) */
-const BALL_START_SPEED = 4;
+/** Starting ball speed per axis (pixels per frame). The ball starts at 45° top-left or top-right. */
+const BALL_START_SPEED = 3;
 
 /** Factor the ball speed is multiplied by when the ball hits a brick corner */
 const BALL_SPEED_MULTIPLIER = 1.1;
@@ -129,6 +129,31 @@ let score = 0;
 
 /** Overall best score (loaded from localStorage) */
 let highScore = 0;
+
+/**
+ * All possible game states (used like an enum).
+ *  - START     -> start screen, waiting for SPACE
+ *  - PLAYING   -> game is running
+ *  - GAME_OVER -> ball left the bottom of the screen (you lost)
+ *  - GAME_WON  -> all bricks destroyed (you won)
+ * 
+ * Object.freeze -> ensures that the states are immutable (READ-ONLY)
+ */
+const GameState = Object.freeze({
+    START: "start",
+    PLAYING: "playing",
+    GAME_OVER: "gameOver",
+    GAME_WON: "gameWon"
+});
+
+/** Current game state (one of the GameState values) */
+let gameState = GameState.START;
+
+/** True while the left arrow key is held down */
+let leftPressed = false;
+
+/** True while the right arrow key is held down */
+let rightPressed = false;
 
 
 /**
@@ -306,15 +331,120 @@ function drawGameFrame() {
 
 /**
  * ----------------------------------------------------------------------
+ * GAME LOGIC functions
+ * ----------------------------------------------------------------------
+ */
+
+/** Starts a new game: creates fresh bricks, paddle and ball, resets the score and launches the ball. */
+function startGame() {
+    // Creating fresh game objects
+    bricks = createBricks();
+    paddle = createPaddle();
+    ball = createBall(paddle);
+    score = 0;
+
+    // Setting starting speed and direction -> direction is 45° top-left or top-right (randomly)
+    ball.speed_x = Math.random() < 0.5 ? -BALL_START_SPEED : BALL_START_SPEED;
+    ball.speed_y = -BALL_START_SPEED;   // negative y = upwards on canvas
+
+    gameState = GameState.PLAYING;
+}
+
+/**
+ * Moves the paddle left/right according to the pressed arrow keys.
+ * CAUTION: keep paddle inside the canvas.
+ */
+function movePaddle() {
+    if (leftPressed) {
+        paddle.x -= PADDLE_SPEED;
+    }
+    if (rightPressed) {
+        paddle.x += PADDLE_SPEED;
+    }
+
+    // Keeping paddle inside canvas -> x coord. must stay between 0 and (canvas width - paddle width)
+    paddle.x = Math.max(0, Math.min(paddle.x, CANVAS_WIDTH - paddle.width));
+}
+
+/** Moves the ball by its current speed per axis (one animation step) */
+function moveBall() {
+    ball.x += ball.speed_x;
+    ball.y += ball.speed_y;
+}
+
+/**
+ * Updates the whole game state for one animation step.
+ * (Collision detection is added later.)
+ */
+function update() {
+    movePaddle();   // move the paddle according to the keyboard
+    moveBall();     // move the ball along its direction
+}
+
+/**
+ * Main game loop, called by the browser before every screen repaint.
+ * While the game is running it updates and redraws the frame.
+ * In other states the last drawn screen stays as it is (start / end screen).
+ */
+function gameLoop() {
+    if (gameState === GameState.PLAYING) {
+        update();           // calculate the new positions
+        drawGameFrame();    // draw the new frame
+    }
+}
+
+/**
+ * ----------------------------------------------------------------------
+ * KEYBOARD INPUT
+ * ----------------------------------------------------------------------
+ */
+
+/**
+ * Keydown handler:
+ *  - SPACE starts/restarts a new game (only when the game is not already running)
+ *  - left/right arrow sets the movement flag
+ * @param {KeyboardEvent} event
+ */
+function handleKeyDown(event) {
+    if (event.code === "Space") {
+        event.preventDefault(); // stops default Space button action
+        if (gameState !== GameState.PLAYING) {
+            startGame();    // start a new game (also restarts after game over / game win)
+        }
+    } else if (event.code === "ArrowLeft") {
+        event.preventDefault(); // stops default left arrow button action
+        leftPressed = true;
+    } else if (event.code === "ArrowRight") {
+        event.preventDefault(); // stops default right arrow button action
+        rightPressed = true;
+    }
+}
+
+/**
+ * Keyup handler: clears the movement flag when an arrow key is released.
+ * @param {KeyboardEvent} event
+ */
+function handleKeyUp(event) {
+    if (event.code === "ArrowLeft") {
+        leftPressed = false;
+    } else if (event.code === "ArrowRight") {
+        rightPressed = false;
+    }
+}
+
+/**
+ * ----------------------------------------------------------------------
  * PROGRAM START
  * ----------------------------------------------------------------------
  */
 
-// Creating the game objects (bricks, paddle, ball on the paddle).
-bricks = createBricks();
-paddle = createPaddle();
-ball = createBall(paddle);
+// Registering keyboard listeners on the whole document (keys work without clicking the canvas)
+document.addEventListener("keydown", handleKeyDown);
+document.addEventListener("keyup", handleKeyUp);
 
-// Clearing the canvas and showing the start screen when page loads.
+// Clearing the canvas and showing the start screen when the page loads.
 clearCanvas();
 drawStartScreen();
+
+// Starting the animation loop (it only draws frames once the status is PLAYING)
+setInterval(gameLoop, 20);
