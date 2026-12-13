@@ -338,10 +338,59 @@ function drawGameFrame() {
 }
 
 /**
+ * Draws a single-line message in the center of the canvas (vertically and horizontally),
+ * bold, size 40 - used for both end screens.
+ * @param {string} text message to draw
+ * @param {string} color text color
+ */
+function drawCenteredMessage(text, color) {
+    ctx.save();
+
+    ctx.fillStyle = color;
+    ctx.font = `bold 40px ${FONT_FAMILY}`;
+    ctx.textAlign = "center";       // horizontally centered around x
+    ctx.textBaseline = "middle";    // vertically centered around y
+    ctx.fillText(text, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+
+    ctx.restore();
+}
+
+/** Draws the "GAME OVER" screen (yellow) over the last game frame */
+function drawGameOverScreen() {
+    drawCenteredMessage("GAME OVER", "yellow");
+}
+
+/** Draws the win screen (yellow) over the last game frame */
+function drawGameWonScreen() {
+    drawCenteredMessage("YOU WIN", "yellow");
+}
+
+/**
  * ----------------------------------------------------------------------
  * GAME LOGIC functions
  * ----------------------------------------------------------------------
  */
+
+/**
+ * Loads the best score from localStorage (HTML5 Web Storage API).
+ * If nothing is saved yet (first game ever) getItem returns null -> Number(null) = 0.
+ * "|| 0" - covers an invalid saved value (NaN).
+ * @returns {number} saved best score (or 0 if there is none)
+ */
+function loadHighScore() {
+    return Number(localStorage.getItem(HIGH_SCORE_KEY)) || 0;
+}
+
+/**
+ * Saves the current score to localStorage if it is better than the best score so far.
+ * localStorage -> the data stays saved even after the browser is closed
+ */
+function saveHighScore() {
+    if (score > highScore) {
+        highScore = score;
+        localStorage.setItem(HIGH_SCORE_KEY, String(highScore));
+    }
+}
 
 /** Starts a new game: creates fresh bricks, paddle and ball, resets the score and launches the ball. */
 function startGame() {
@@ -503,14 +552,38 @@ function update() {
 }
 
 /**
- * Main game loop, called every FRAME_INTERVAL_MS ms by setInterval.
+ * Called once, in the frame when the game ends (GAME_OVER or GAME_WON):
+ * saves the high score, redraws the last frame (so it shows the new high score)
+ * and draws the matching end message over it.
+ */
+function endGame() {
+    saveHighScore();        // store the best result in localStorage (if it was beaten)
+    drawGameFrame();        // last frame with the updated "HighScore" text
+
+    if (gameState === GameState.GAME_OVER) {
+        drawGameOverScreen();   // ball left the bottom edge
+    } else {
+        drawGameWonScreen();    // all bricks destroyed
+    }
+}
+
+/**
+ * Main game loop, called every FRAME_INTERVAL_MS milliseconds by setInterval.
  * While the game is running it updates and redraws the frame.
- * In other states the last drawn screen stays as it is (start / end screen).
+ * If the game ended during this update, endGame() draws the end screen once;
+ * after that the loop does nothing until SPACE starts a new game.
  */
 function gameLoop() {
+    if (gameState !== GameState.PLAYING) {
+        return;     // start / end screen -> nothing to animate
+    }
+
+    update();       // calculate the new positions and handle collisions
+
     if (gameState === GameState.PLAYING) {
-        update();           // calculate the new positions
-        drawGameFrame();    // draw the new frame
+        drawGameFrame();    // game continues -> draw the new frame
+    } else {
+        endGame();          // game ended in this update -> save score, show end screen
     }
 }
 
@@ -562,6 +635,9 @@ function handleKeyUp(event) {
 // Registering keyboard listeners on the whole document (keys work without clicking the canvas)
 document.addEventListener("keydown", handleKeyDown);
 document.addEventListener("keyup", handleKeyUp);
+
+// Loading the best score from localStorage
+highScore = loadHighScore();
 
 // Clearing the canvas and showing the start screen when the page loads.
 clearCanvas();
